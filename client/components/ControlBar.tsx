@@ -3,12 +3,14 @@ import {
   CircleDot,
   FlipHorizontal2,
   Play,
+  Radio,
   Sparkles,
   Square,
   Stamp,
   UserCheck,
 } from 'lucide-react';
 import type { CameraDevice, ResolutionKey } from '../types';
+import { RESOLUTIONS } from '../types';
 
 interface ControlBarProps {
   cameraActive: boolean;
@@ -23,6 +25,8 @@ interface ControlBarProps {
   largestOnly: boolean;
   isRecording: boolean;
   canRecord: boolean;
+  udpDestination: string;
+  udpStreaming: boolean;
   onToggleCamera: () => void;
   onSelectDevice: (deviceId: string) => void;
   onToggleMirror: () => void;
@@ -32,6 +36,8 @@ interface ControlBarProps {
   onToggleWatermark: () => void;
   onToggleLargestOnly: () => void;
   onToggleRecording: () => void;
+  onUdpDestinationChange: (val: string) => void;
+  onToggleUdpStreaming: () => void;
 }
 
 export function ControlBar({
@@ -47,6 +53,8 @@ export function ControlBar({
   largestOnly,
   isRecording,
   canRecord,
+  udpDestination,
+  udpStreaming,
   onToggleCamera,
   onSelectDevice,
   onToggleMirror,
@@ -56,7 +64,11 @@ export function ControlBar({
   onToggleWatermark,
   onToggleLargestOnly,
   onToggleRecording,
+  onUdpDestinationChange,
+  onToggleUdpStreaming,
 }: ControlBarProps) {
+  const dims = RESOLUTIONS[resolution];
+
   return (
     <section
       aria-label="Studio Controls"
@@ -152,6 +164,38 @@ export function ControlBar({
         >
           <CircleDot className={`h-4 w-4 ${isRecording ? 'text-red-400 animate-pulse' : 'text-zinc-400'}`} />
           <span>{isRecording ? 'Stop & Download' : 'Record Output'}</span>
+        </button>
+      </div>
+
+      {/* MPEG-TS UDP Stream Output Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
+        <div className="flex flex-1 items-center gap-3 min-w-[280px]">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-400 whitespace-nowrap">
+            <Radio className="h-4 w-4 animate-pulse" />
+            <span>Mpegts Output:</span>
+          </div>
+          <input
+            type="text"
+            value={udpDestination}
+            onChange={(e) => onUdpDestinationChange(e.target.value)}
+            disabled={udpStreaming}
+            placeholder="udp://127.0.0.1:1234"
+            className="flex-1 min-h-[38px] rounded-lg border border-white/[0.1] bg-[#090B0E] px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none disabled:opacity-60"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleUdpStreaming}
+          disabled={!cameraActive && !udpStreaming}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+            udpStreaming
+              ? 'bg-red-600 text-white hover:bg-red-500'
+              : 'bg-emerald-600 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45'
+          }`}
+        >
+          <Radio className={`h-3.5 w-3.5 ${udpStreaming ? 'animate-ping' : ''}`} />
+          <span>{udpStreaming ? 'Stop UDP Stream' : 'Start MPEG-TS UDP'}</span>
         </button>
       </div>
 

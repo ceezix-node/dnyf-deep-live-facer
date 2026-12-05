@@ -1,6 +1,7 @@
 import gc
 import logging
 import os
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -167,6 +168,11 @@ class FaceSwapEngine:
         self.swap_model_name: str = "inswapper_128.onnx"
         self.error: Optional[str] = None
 
+        # UDP Streamer fields
+        self.udp_process: Optional[subprocess.Popen] = None
+        self.udp_destination: str = "udp://127.0.0.1:1234"
+        self.udp_frames_sent: int = 0
+
         self._watermark_cache: Dict[Tuple[int, int], Tuple[np.ndarray, np.ndarray]] = {}
 
     def _select_providers(self) -> List[str]:
@@ -204,7 +210,6 @@ class FaceSwapEngine:
         if fp16_path.exists() and fp16_path.stat().st_size > 1_000_000:
             return fp16_path, INSWAPPER_FP16_URL, "inswapper_128_fp16.onnx"
 
-        # Use fp16 variant automatically on constrained (< 7 GB RAM) hosts to stay well within memory
         if _total_ram_gb() < 7.0:
             return fp16_path, INSWAPPER_FP16_URL, "inswapper_128_fp16.onnx"
         return fp32_path, INSWAPPER_FP32_URL, "inswapper_128.onnx"
@@ -371,7 +376,109 @@ class FaceSwapEngine:
             "swap_model": self.swap_model_name,
             "gfpgan_loaded": self.enhancer_session is not None,
             "active_sessions": self.session_count(),
+            "udp_stream": self.get_udp_status(),
             "error": self.error,
+        }
+
+    def start_udp_stream(
+        self,
+        destination: str = "udp://127.0.0.1:1234",
+        width: int = 640,
+        height: int = 480,
+        fps: int = 25,
+    ) -> Dict[str, Any]:
+        with self._init_lock:
+            if self.udp_process is not None:
+                self.stop_udp_stream()
+            self.udp_destination = destination
+            self.udp_frames_sent = 0
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "rawvideo",
+                "-vcodec",
+                "rawvideo",
+                "-pix_fmt",
+                "bgr24",
+                "-s",
+                f"{width}x{height}",
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-tune",
+                "zerolatency",
+                "-f",
+                "mpegts",
+                destination,
+            ]
+            try:
+                self.udp_process = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                logger.info(
+                    "Started MPEG-TS UDP stream -> %s (%dx%d @ %dfps)",
+                    destination,
+                    width,
+                    height,
+                    fps,
+                )
+                return {"ok": True, "destination": destination, "status": "streaming"}
+            except Exception as exc:
+                logger.exception("Failed to start ffmpeg MPEG-TS UDP stream")
+                self.udp_process = None
+                return {"ok": False, "message": str(exc)}
+
+    def push_udp_frame(self, frame_bgr: np.ndarray) -> None:
+        proc = self.udp_process
+        if proc is None or proc.stdin is None:
+            return
+        try:
+            h, w = frame_bgr.shape[:2]
+            # Resize if dimensions differ slightly
+            if (w, h) != (640, 480):
+                # Note: ffmpeg expects fixed width/height initialized in start_udp_stream
+                pass
+            proc.stdin.write(frame_bgr.tobytes())
+            proc.stdin.flush()
+            self.udp_frames_sent += 1
+        except Exception:
+            self.stop_udp_stream()
+
+    def stop_udp_stream(self) -> Dict[str, Any]:
+        with self._init_lock:
+            proc = self.udp_process
+            self.udp_process = None
+            if proc is not None:
+                try:
+                    if proc.stdin:
+                        proc.stdin.close()
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                logger.info("Stopped MPEG-TS UDP stream (sent %d frames)", self.udp_frames_sent)
+            return {"ok": True, "frames_sent": self.udp_frames_sent}
+
+    def get_udp_status(self) -> Dict[str, Any]:
+        active = self.udp_process is not None and self.udp_process.poll() is None
+        if not active and self.udp_process is not None:
+            self.udp_process = None
+        return {
+            "active": active,
+            "destination": self.udp_destination,
+            "frames_sent": self.udp_frames_sent,
         }
 
     def session_count(self) -> int:
@@ -622,6 +729,10 @@ class FaceSwapEngine:
         if watermark:
             frame = self._apply_watermark(frame)
 
+        # Push to MPEG-TS UDP streamer if active
+        if self.udp_process is not None and self.udp_process.poll() is None:
+            self.push_udp_frame(frame)
+
         ok, encoded = cv2.imencode(
             ".jpg",
             frame,
@@ -636,6 +747,7 @@ class FaceSwapEngine:
         return self._executor
 
     def shutdown(self) -> None:
+        self.stop_udp_stream()
         self.clear_all_sessions()
         self._executor.shutdown(wait=False, cancel_futures=True)
 

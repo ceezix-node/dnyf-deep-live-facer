@@ -4,6 +4,7 @@ import sampleOneUrl from '/src/assets/images/sample_face_studio_one_179617195260
 import sampleTwoUrl from '/src/assets/images/sample_face_studio_two_1796171952852.jpg';
 
 const SAMPLE_PRESETS = [
+  { id: 'preset-user', label: 'Attached Face', url: '/assets/aistudio/dbff832f32d26b2fcc1f0845a584215ca3609484-1200x675_3e2ab436.png' },
   { id: 'preset-1', label: 'Studio Portrait A', url: sampleOneUrl },
   { id: 'preset-2', label: 'Studio Portrait B', url: sampleTwoUrl },
 ];

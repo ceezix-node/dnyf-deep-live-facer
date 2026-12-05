@@ -73,6 +73,10 @@ export default function App() {
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
 
+  // MPEG-TS UDP Stream Output state
+  const [udpDestination, setUdpDestination] = useState<string>('udp://127.0.0.1:1234');
+  const [udpStreaming, setUdpStreaming] = useState<boolean>(false);
+
   // Refs for capture, WS, and MediaRecorder
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const outputCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -649,6 +653,37 @@ export default function App() {
     }
   };
 
+  const handleToggleUdpStreaming = async () => {
+    if (udpStreaming) {
+      try {
+        await fetch('/api/stream/udp/stop', { method: 'POST' });
+      } catch {}
+      setUdpStreaming(false);
+    } else {
+      const dims = RESOLUTIONS[resolution];
+      try {
+        const res = await fetch('/api/stream/udp/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            destination: udpDestination,
+            width: dims.width,
+            height: dims.height,
+            fps: targetFps,
+          }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          setUdpStreaming(true);
+        } else {
+          window.alert(`Failed to start UDP stream: ${data.message || 'unknown error'}`);
+        }
+      } catch (err) {
+        window.alert(`Failed to start UDP stream: ${err}`);
+      }
+    }
+  };
+
   const handleConfirmConsent = () => {
     if (!consentChecked) return;
     setConsentConfirmed(true);
@@ -727,6 +762,8 @@ export default function App() {
             largestOnly={largestOnly}
             isRecording={isRecording}
             canRecord={hasOutputFrame}
+            udpDestination={udpDestination}
+            udpStreaming={udpStreaming}
             onToggleCamera={handleToggleCamera}
             onSelectDevice={handleSelectDevice}
             onToggleMirror={() => setMirror((m) => !m)}
@@ -736,6 +773,8 @@ export default function App() {
             onToggleWatermark={() => setWatermark((v) => !v)}
             onToggleLargestOnly={() => setLargestOnly((v) => !v)}
             onToggleRecording={handleToggleRecording}
+            onUdpDestinationChange={setUdpDestination}
+            onToggleUdpStreaming={handleToggleUdpStreaming}
           />
         </div>
       </main>

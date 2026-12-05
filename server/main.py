@@ -182,6 +182,27 @@ async def clear_session(session_id: str) -> JSONResponse:
     return JSONResponse(content={"ok": True, "cleared": cleared, "session_id": session_id})
 
 
+@app.post("/api/stream/udp/start")
+async def start_udp_stream(body: Dict[str, Any]) -> JSONResponse:
+    destination = str(body.get("destination", "udp://127.0.0.1:1234"))
+    width = int(body.get("width", 640))
+    height = int(body.get("height", 480))
+    fps = int(body.get("fps", 25))
+    res = engine.start_udp_stream(destination=destination, width=width, height=height, fps=fps)
+    return JSONResponse(content=res)
+
+
+@app.post("/api/stream/udp/stop")
+async def stop_udp_stream() -> JSONResponse:
+    res = engine.stop_udp_stream()
+    return JSONResponse(content=res)
+
+
+@app.get("/api/stream/udp/status")
+async def get_udp_status() -> JSONResponse:
+    return JSONResponse(content=engine.get_udp_status())
+
+
 def _parse_bool(val: Optional[str], default: bool) -> bool:
     if val is None:
         return default
