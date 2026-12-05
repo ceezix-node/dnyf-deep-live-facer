@@ -1,0 +1,6 @@
+{
+  "name": "DNYF Facer",
+  "description": "Real-time AI face swap studio powered by InsightFace, ONNX Runtime, and FastAPI WebSockets.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
